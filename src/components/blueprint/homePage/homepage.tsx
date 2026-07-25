@@ -14,7 +14,9 @@ import HeroClasses from "./Hero.module.css"
 import type {
     Icon,
     IconProps} from '@tabler/icons-react';
-
+// 2026 Michael Walker
+// M
+// W
 export const Features = [
     {
         icon: IconGauge,
