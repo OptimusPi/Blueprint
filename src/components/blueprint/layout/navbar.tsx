@@ -123,14 +123,6 @@ export default function NavBar() {
                     mb="sm"
                 />
                 <Divider mb='md' />
-                {/* <Group justify={'flex-end'} mb={'sm'}>*/}
-                {/*    <Switch*/}
-                {/*        size={'xl'}*/}
-                {/*        checked={colorScheme.colorScheme === 'dark'}*/}
-                {/*        thumbIcon={colorScheme.colorScheme === 'dark' ? (<IconSun size={16} color={'var(--mantine-color-teal-6)'} />) : (<IconMoon size={16} />)}*/}
-                {/*        onChange={colorScheme.toggleColorScheme}*/}
-                {/*    />*/}
-                {/* </Group>*/}
                 <ShopWindowControls />
             </AppShell.Section>
             <AppShell.Section id="seed-config" pr={'xs'} grow mb="md" component={ScrollArea} scrollbars={'y'}>

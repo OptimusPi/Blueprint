@@ -4,6 +4,9 @@ import {JokerStickers} from './JokerStickers';
 import {JokerImpl} from '../interface/Joker';
 
 export class JokerData {
+    // Set on spoiled Soul/Judgement/Wraith previews so a purchase can advance the
+    // real joker stream (see analyzeSeed buy handling).
+    spoilerSource?: string;
     constructor(
         private _joker: JokerImpl = new CommonJokerCard(CommonJoker.JOKER),
         private _rarity: number = 1,

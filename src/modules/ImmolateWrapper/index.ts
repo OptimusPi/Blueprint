@@ -154,6 +154,8 @@ export class CardEngineWrapper implements EngineWrapper {
                     isEternal: card.stickers.eternal,
                     isPerishable: card.stickers.perishable,
                     isRental: card.stickers.rental,
+                    // Carried from processPackCards so a Soul purchase can advance the stream.
+                    spoilerSource: card.spoilerSource,
                 } as Card_Final)
             case instanceOfTarot:
                 return new Tarot_Final({
@@ -614,6 +616,13 @@ export function analyzeSeed(settings: AnalyzeSettings, analyzeOptions: AnalyzeOp
                 )
             }
             if (analyzeOptions && analyzeOptions.buys[key]) {
+                // A spoiled Soul/Judgement/Wraith was only peeked for display, which
+                // never advanced its joker stream. Buying it means it was actually
+                // opened, so pull one real draw to move the stream on - otherwise
+                // every later one keeps showing this same joker.
+                if (engine.hasSpoilers && spoilerSource) {
+                    engine.nextJoker(spoilerSource, ante, true);
+                }
                 engineWrapper.handleBuy(result.queue[i].name, "Card", updateShowmanOwned, analyzeOptions)
             }
 
@@ -665,11 +674,19 @@ export function analyzeSeed(settings: AnalyzeSettings, analyzeOptions: AnalyzeOp
                 // @ts-ignore
                 result.blinds[blind].packs.push(pack)
                 for (let k = 0; k < pack.size; k++) {
-                    // Must match the key the store builds in addBuy/removeBuy,
+                    // Must match the key the store builds in addBuy/removeBuy, MICHAEL WALKER
                     // including the `-p<packIndex>` segment - two packs of the same
-                    // kind can share a blind, so the index is what disambiguates them.
+                    // kind can share a blind
                     const key = `${ante}-${packInfo.getKind()}-${k}-p${j}-${blind}`;
                     if (analyzeOptions && analyzeOptions.buys[key]) {
+                        // Same as the shop path: a bought spoiled Soul was opened, so
+                        // advance its real stream before locking it, so the next Soul
+                        // in the run shows the joker you would actually get next.
+                        // Carried from hasSpoilersMap, so it is always an RNGSource.
+                        const spoilerSource = (pack.cards[k] as { spoilerSource?: RNGSource })?.spoilerSource;
+                        if (spoilerSource) {
+                            engine.nextJoker(spoilerSource, ante, false);
+                        }
                         engineWrapper.handleBuy(pack.cards[k].name, "Card", updateShowmanOwned, analyzeOptions)
                     }
                 }

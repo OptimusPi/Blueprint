@@ -102,6 +102,8 @@ export interface CardAttributes {
     isEternal?: boolean;
     isPerishable?: boolean;
     isRental?: boolean;
+    // Present on spoiled Soul/Judgement/Wraith previews; names the RNG source.
+    spoilerSource?: string | undefined;
 }
 
 export class Card_Final implements Stringifies {
@@ -118,6 +120,7 @@ export class Card_Final implements Stringifies {
     isEternal: boolean | undefined;
     isPerishable: boolean | undefined;
     isRental: boolean | undefined;
+    spoilerSource: string | undefined;
 
     constructor(card: CardAttributes) {
         this.name = card.name;
@@ -136,6 +139,7 @@ export class Card_Final implements Stringifies {
         this.isEternal = card.isEternal;
         this.isPerishable = card.isPerishable;
         this.isRental = card.isRental;
+        this.spoilerSource = card.spoilerSource;
     }
 }
 
@@ -147,6 +151,9 @@ export class Joker_Final implements Stringifies {
     isEternal: boolean | undefined;
     isPerishable: boolean | undefined;
     isRental: boolean | undefined;
+    // Set when this joker is a spoiled Soul/Judgement/Wraith preview; names the
+    // RNG source so a purchase can advance the real stream to the next joker.
+    spoilerSource: string | undefined;
 
     constructor(joker: Omit<Card_Final, 'seal' | 'rank' | 'suit' | 'base' | 'enhancements'| 'joker'>) {
         this.name = joker.name;
@@ -156,6 +163,7 @@ export class Joker_Final implements Stringifies {
         this.isEternal = joker.isEternal;
         this.isPerishable = joker.isPerishable;
         this.isRental = joker.isRental;
+        this.spoilerSource = joker.spoilerSource;
     }
 }
 

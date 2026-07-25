@@ -1,10 +1,11 @@
+import React from "react";
+import {Box} from "@mantine/core";
 import {boosterPacks, bosses, tags, vouchers} from "../../modules/const.ts";
 import {Layer} from "../../modules/classes/Layer.ts";
-import {Box} from "@mantine/core";
 import {RenderImagesWithCanvas} from "./canvasRenderer.tsx";
 
 export function Voucher({voucherName}: { voucherName: string | null }) {
-    let layers = [];
+    const layers = [];
     const voucherData = vouchers.find((voucher: any) => voucher.name === voucherName);
     if (voucherData) layers.push(new Layer({
         ...voucherData,
@@ -26,7 +27,7 @@ export function Voucher({voucherName}: { voucherName: string | null }) {
 
 
 export function BoosterPack({packName}: { packName: string | null }) {
-    let layers = [];
+    const layers = [];
     const packData = boosterPacks.find((booster: any) => booster.name === packName);
     if (packData) layers.push(new Layer({
         ...packData,

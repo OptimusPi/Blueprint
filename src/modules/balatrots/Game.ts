@@ -1053,7 +1053,9 @@ export class Game extends Lock {
             const item = (card as ItemImpl).getName();
             const spoilerSource = this.hasSpoilersMap[item];
             if (this.hasSpoilers && spoilerSource) {
-                return this.peekJoker(spoilerSource, ante, false)
+                const joker = this.peekJoker(spoilerSource, ante, false);
+                joker.spoilerSource = spoilerSource;
+                return joker;
             }
             return card as Card;
         }
@@ -1239,7 +1241,7 @@ item wheel_of_fortune_edition(instance* inst) {
 
         for (let i = result.length - 1; i >= 1; i--) {
             const j = rng.randint(1, i + 1) - 1;
-            let temp = result[i];
+            const temp = result[i];
             result[i] = result[j];
             result[j] = temp;
         }
