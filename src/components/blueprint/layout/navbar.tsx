@@ -57,6 +57,10 @@ export const viewModeOptions = [
         )
     },
     {
+        value: 'mine',
+        label: <Text size="sm" style={{ whiteSpace: 'nowrap' }}>JAMLyzer</Text>
+    },
+    {
         value: 'bp-settings',
         label: (
             <Group gap={4} wrap="nowrap" align="center">

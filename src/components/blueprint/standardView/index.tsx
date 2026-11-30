@@ -34,6 +34,7 @@ import HomePage from "../homePage/homepage.tsx";
 import Index from "../textView";
 import Simple from "../simpleView/simple.tsx";
 import JamlView from "../jamlView/JamlView.tsx";
+import MineView from "../mineView/MineView.tsx";
 import SnapshotModal from "../snapshotView/SnapshotView.tsx";
 import { useSeedResultsContainer } from "../../../modules/state/analysisResultProvider.tsx";
 import { useDownloadSeedResults } from "../../../modules/state/downloadProvider.tsx";
@@ -542,11 +543,12 @@ function Main() {
     
     return (
         <AppShell.Main>
-            {!SeedResults && viewMode !== 'jaml' && <HomePage />}
+            {!SeedResults && viewMode !== 'jaml' && viewMode !== 'mine' && <HomePage />}
             {SeedResults && viewMode === 'blueprint' && <SeedExplorer />}
             {SeedResults && viewMode === 'text' && <Index />}
             {SeedResults && viewMode === 'simple' && <Simple />}
             {viewMode === 'jaml' && <JamlView />}
+            {viewMode === 'mine' && <MineView />}
             {SeedResults && <SnapshotModal />}
         </AppShell.Main>
     )
