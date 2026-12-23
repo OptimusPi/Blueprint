@@ -2,7 +2,7 @@ import { create } from "zustand/index";
 import { createJSONStorage, devtools, persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 import { LOCATIONS, LOCATION_TYPES, options } from "../const.ts";
-import { sanitizeSeed } from "../utils.ts";
+import { parseSeedList, sanitizeSeed } from "../utils.ts";
 import { convertGameCardToDeckCard, convertToDeckCard, generateStartingDeck } from "../deckUtils.ts";
 import { Game } from "../balatrots/Game.ts";
 import { InstanceParams } from "../balatrots/struct/InstanceParams.ts";
@@ -63,6 +63,11 @@ export interface InitialState {
         // back to DEFAULT_SHOP_WINDOW.
         shopWindows: Record<number, ShopWindow>;
     };
+    seedQueue: {
+        seeds: Array<string>;
+        /** Position of the last queued seed viewed, -1 before any has been. */
+        index: number;
+    };
     searchState: {
         searchTerm: string;
         searchResults: Array<any>;
@@ -92,6 +97,10 @@ export interface InitialState {
 interface StoreActions {
     setViewMode: (viewMode: string) => void;
     setSeed: (seed: string) => void;
+    setSeedQueue: (seeds: Array<string>) => void;
+    jumpSeedQueue: (index: number) => void;
+    stepSeedQueue: (delta: number) => void;
+    clearSeedQueue: () => void;
     setDeck: (deck: string) => void;
     setCardsPerAnte: (cardsPerAnte: number) => void;
     setAntes: (antes: number) => void;
@@ -186,6 +195,10 @@ const initialState: InitialState = {
         conversionSourceId: null,
         shopWindows: {}
     },
+    seedQueue: {
+        seeds: [],
+        index: -1
+    },
     searchState: {
         searchTerm: '',
         searchResults: [],
@@ -210,6 +223,40 @@ const initialState: InitialState = {
 
 }
 
+
+// GitHub Pages answers 414 once path + query passes this many characters. Measured
+// against the deployed site: 8192 is accepted, 8193 is not. The origin and the hash
+// do not count.
+const MAX_PATH_AND_QUERY = 8192;
+
+/** The shareable URL, holding as many whole seeds from the list as fit. */
+function buildUrl(immolateState: InitialState['immolateState'], seeds: Array<string>) {
+    const params = new URLSearchParams(window.location.search);
+    const ignoreKeys = ['selectedOptions', 'cardsPerAnte', 'showmanOwned', 'gameVersion']; // Keys to ignore when updating URL
+    // Update URL with immolateState values
+    Object.entries(immolateState).forEach(([key, value]) => {
+        if (!ignoreKeys.includes(key)) { // Don't include selectedOptions in URL
+            params.set(key, String(value));
+        }
+    });
+    params.delete('seeds');
+    params.delete('seedIndex');
+
+    let pathAndQuery = `${window.location.pathname}?${params.toString()}`;
+    let linkedSeeds = 0;
+    if (seeds.length > 0) {
+        const prefix = `${pathAndQuery}&seeds=`;
+        let budget = MAX_PATH_AND_QUERY - prefix.length;
+        for (const seed of seeds) {
+            const cost = seed.length + (linkedSeeds > 0 ? 1 : 0);
+            if (cost > budget) break;
+            budget -= cost;
+            linkedSeeds++;
+        }
+        if (linkedSeeds > 0) pathAndQuery = prefix + seeds.slice(0, linkedSeeds).join('-');
+    }
+    return { url: pathAndQuery + window.location.hash, linkedSeeds };
+}
 
 let urlUpdateTimeout: ReturnType<typeof setTimeout> | null = null;
 let pendingUrlUpdate: string | null = null;
@@ -242,21 +289,14 @@ const blueprintStorage: StateStorage = {
     },
     setItem: (_: string, newValue: string): void => {
         const parsedValue = JSON.parse(newValue);
-        const params = new URLSearchParams(window.location.search);
-        const ignoreKeys = ['selectedOptions', 'cardsPerAnte', 'showmanOwned', 'gameVersion']; // Keys to ignore when updating URL
-        // Update URL with immolateState values
-        Object.entries(parsedValue.state.immolateState).forEach(([key, value]) => {
-            if (!ignoreKeys.includes(key)) { // Don't include selectedOptions in URL
-                params.set(key, String(value));
-            }
-        });
-
         // Compose the new URL and compare against the current one. Most store
         // actions (buys, search, ante/blind selection, etc.) never touch
         // immolateState, so this is almost always a no-op skip.
-        const newUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+        const newUrl = buildUrl(parsedValue.state.immolateState, parsedValue.state.seedQueue.seeds).url;
         const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
         if (newUrl === currentUrl) {
+            // Stepping away and back again must not leave the detour queued.
+            pendingUrlUpdate = null;
             return;
         }
 
@@ -279,13 +319,19 @@ const blueprintStorage: StateStorage = {
     },
 };
 
+function getSeedListFromUrl() {
+    const raw = new URLSearchParams(window.location.search).get('seeds') ?? '';
+    // Links made before the list was joined with "-" used commas.
+    return parseSeedList(raw.replace(/[-,]/g, '\n'));
+}
+
 // Helper functions to manage immolateState in URL
 function getImmolateStateFromUrl() {
     const params = new URLSearchParams(window.location.search);
     const antesParam = params.get('antes');
     const parsedAntes = antesParam !== null && antesParam !== '' && !Number.isNaN(Number(antesParam)) ? Number(antesParam) : undefined;
     const seedParam = params.get('seed');
-    const parsedSeed = seedParam ? sanitizeSeed(seedParam) : initialState.immolateState.seed;
+    const parsedSeed = seedParam ? sanitizeSeed(seedParam) : getSeedListFromUrl()[0] ?? initialState.immolateState.seed;
     return {
         seed: parsedSeed,
         deck: params.get('deck') || initialState.immolateState.deck,
@@ -296,6 +342,31 @@ function getImmolateStateFromUrl() {
     };
 }
 
+const SEED_LIST_KEY = 'blueprint-seed-list';
+
+function loadSeedQueue(): InitialState['seedQueue'] {
+    if (typeof window === 'undefined') return initialState.seedQueue;
+    try {
+        const { seed } = getImmolateStateFromUrl();
+        const linked = getSeedListFromUrl();
+        const stored = parseSeedList(localStorage.getItem(SEED_LIST_KEY) ?? '');
+        // Reloading a list too long for the URL brings back all of it. Otherwise
+        // the link wins, so a link to a single seed opens just that seed.
+        const isOwnList = linked.length > 0 && linked.every((s, i) => s === stored[i]);
+        const seeds = !seed || isOwnList ? stored : linked;
+        return { seeds, index: seeds.indexOf(seed) };
+    } catch {
+        return initialState.seedQueue;
+    }
+}
+
+function saveSeedList(seeds: Array<string>) {
+    try {
+        localStorage.setItem(SEED_LIST_KEY, seeds.join('\n'));
+    } catch (e) {
+        console.warn("Seed list will not survive a reload:", e);
+    }
+}
 
 export const useCardStore = create<CardStore>()(
     devtools(
@@ -304,6 +375,7 @@ export const useCardStore = create<CardStore>()(
                 (set, get) => ({
                     // Initial state
                     ...initialState,
+                    seedQueue: loadSeedQueue(),
 
                     // Actions
                     setViewMode: (viewMode) => set((prev) => {
@@ -322,6 +394,9 @@ export const useCardStore = create<CardStore>()(
                         // on-demand regeneration the moment the ante rendered.
                         prev.applicationState.shopWindows = {};
 
+                        const queueIndex = prev.seedQueue.seeds.indexOf(sanitized);
+                        if (queueIndex !== -1) prev.seedQueue.index = queueIndex;
+
                         const deckType = deckMap[prev.immolateState.deck];
                         const stakeType = stakeMap[prev.immolateState.stake];
                         const params = new InstanceParams(
@@ -337,6 +412,30 @@ export const useCardStore = create<CardStore>()(
                         prev.deckState.past = [];
                         prev.deckState.future = [];
                     }, undefined, 'Global/SetSeed'),
+                    setSeedQueue: (seeds) => {
+                        saveSeedList(seeds);
+                        set((prev) => {
+                            prev.seedQueue = { seeds, index: -1 };
+                        }, undefined, 'SeedQueue/Set');
+                        get().jumpSeedQueue(0);
+                    },
+                    jumpSeedQueue: (index) => {
+                        const { seeds } = get().seedQueue;
+                        if (seeds.length === 0) return;
+                        const target = seeds[Math.min(Math.max(0, index), seeds.length - 1)];
+                        if (target !== get().immolateState.seed) get().setSeed(target);
+                        set((prev) => {
+                            prev.seedQueue.index = seeds.indexOf(target);
+                            prev.applicationState.start = true;
+                        }, undefined, 'SeedQueue/Jump');
+                    },
+                    stepSeedQueue: (delta) => get().jumpSeedQueue(get().seedQueue.index + delta),
+                    clearSeedQueue: () => {
+                        saveSeedList([]);
+                        set((prev) => {
+                            prev.seedQueue = initialState.seedQueue;
+                        }, undefined, 'SeedQueue/Clear');
+                    },
                     setDeck: (deck: string) => set((prev) => {
                         prev.immolateState.deck = deck
                         prev.applicationState.hasSettingsChanged = true;
@@ -650,7 +749,10 @@ export const useCardStore = create<CardStore>()(
                         prev.deckState.isInitialized = false;
                     }, undefined, 'Deck/ClearDeck'),
 
-                    reset: () => set(initialState, undefined, 'Global/Reset'),
+                    reset: () => {
+                        saveSeedList([]);
+                        set(initialState, undefined, 'Global/Reset');
+                    },
                 })
             ),
             {
@@ -665,12 +767,18 @@ export const useCardStore = create<CardStore>()(
                     },
                     applicationState: state.applicationState,
                     searchState: state.searchState,
+                    seedQueue: state.seedQueue,
                     deckState: state.deckState
                 }),
             }
         )
     )
 )
+
+/** How many seeds from the front of the list the shareable URL has room for. */
+export function useLinkedSeedCount(): number {
+    return useCardStore(state => buildUrl(state.immolateState, state.seedQueue.seeds).linkedSeeds);
+}
 
 /**
  * The shop window for the ante currently on screen. Antes the user has not

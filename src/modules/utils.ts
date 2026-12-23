@@ -9,6 +9,32 @@ export function sanitizeSeed(seed: string): string {
         .slice(0, 8);
 }
 
+/**
+ * Pulls seeds out of pasted text: one per line, separated by spaces, commas,
+ * semicolons, pipes or tabs, or as the first column of a CSV. Purely numeric
+ * fields after the first are treated as score columns and skipped.
+ */
+export function parseSeedList(text: string): Array<string> {
+    const seeds = new Set<string>();
+    const add = (token: string) => {
+        const seed = sanitizeSeed(token);
+        if (seed) seeds.add(seed);
+    };
+    for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        if (/[,;|\t]/.test(line)) {
+            const [first, ...rest] = line.split(/[,;|\t]/).map((field) => field.trim());
+            if (first.toLowerCase() === 'seed') continue;
+            add(first);
+            rest.filter((field) => /[a-z]/i.test(field)).forEach(add);
+        } else {
+            line.split(/\s+/).forEach(add);
+        }
+    }
+    return [...seeds];
+}
+
 export function getStandardCardPosition(rank: string, suit: string) {
     const rankMap:{ [key:string] : number } = {
         '2': 0, '3': 1, '4': 2, '5': 3, '6': 4, '7': 5, '8': 6, '9': 7, '10': 8, 'Jack': 9, 'Queen': 10, 'King': 11, 'Ace': 12

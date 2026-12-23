@@ -32,6 +32,7 @@ import {GaEvent} from "../../../modules/useGA.ts";
 import { DrawSimulatorModal } from "../../DrawSimulatorModal.tsx";
 import SeedInputAutoComplete from "../../SeedInputAutoComplete.tsx";
 import ShopWindowControls from "../../ShopWindowControls.tsx";
+import { SeedQueuePanel } from "../../SeedQueue.tsx";
 
 
 export default function NavBar() {
@@ -130,6 +131,7 @@ export default function NavBar() {
                     seed={seed}
                     setSeed={setSeed}
                 />
+                <SeedQueuePanel />
                 <NumberInput
                     id="setting-max-ante"
                     label={'Max Ante'}

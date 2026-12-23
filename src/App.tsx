@@ -6,6 +6,7 @@ import '@mantine/spotlight/styles.css';
 
 import { MantineProvider, Space, Stack, Text } from "@mantine/core";
 import { Blueprint } from "./components/blueprint/standardView";
+import { SeedQueueHotkeys } from "./components/SeedQueue.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { SeedResultProvider } from "./modules/state/analysisResultProvider.tsx";
@@ -346,6 +347,7 @@ export default function App() {
     return (
         <BlueprintThemeProvider>
             <ProviderContainer>
+                <SeedQueueHotkeys />
                 <Blueprint />
                 <Space my={'xl'} />
             </ProviderContainer>

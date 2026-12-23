@@ -1,6 +1,6 @@
 import React from "react";
-import {useViewportSize} from "@mantine/hooks";
-import {ActionIcon, AppShell, Box, Burger, Button, Center, Container, CopyButton, Group, NativeSelect, Title, Tooltip, useMantineColorScheme} from "@mantine/core";
+import {useClipboard, useViewportSize} from "@mantine/hooks";
+import {ActionIcon, AppShell, Box, Burger, Button, Center, Container, Group, NativeSelect, Title, Tooltip, useMantineColorScheme} from "@mantine/core";
 import {IconMoon, IconSun} from "@tabler/icons-react";
 import {useCardStore} from "../../../modules/state/store.ts";
 import SearchSeedInput from "../../searchInput.tsx";
@@ -17,31 +17,28 @@ export default function Header() {
     const toggleOutput = useCardStore(state => state.toggleOutput);
     const { colorScheme, toggleColorScheme } = useMantineColorScheme();
     const { theme: blueprintTheme, setTheme } = useBlueprintTheme();
+    const { copied, copy } = useClipboard({ timeout: 1000 });
     return (
         <AppShell.Header>
             <Container fluid h={'100%'}>
-                <Group h={'100%'} justify={'space-between'}>
-                    <Group flex={1}>
+                <Group h={'100%'} justify={'space-between'} wrap="nowrap" gap="xs">
+                    <Group flex={1} wrap="nowrap" gap="xs">
                         <Burger opened={settingsOpened} onClick={toggleSettings} hiddenFrom={'md'} size="sm" />
                         <Center h={'100%'}>
                             <Group grow>
                                 <Box flex={1}>
-                                    <Title > Blueprint </Title>
+                                    <Title fz={{ base: 22, sm: 34 }}> Blueprint </Title>
                                 </Box>
                             </Group>
                         </Center>
                     </Group>
 
-                    <Group align={'center'}>
+                    <Group align={'center'} wrap="nowrap" gap={width > 600 ? 'md' : 'xs'}>
                         {width > 600 && start && <Box id="search-input-header"><SearchSeedInput /></Box>}
                         {width > 700 && start && (
-                            <CopyButton value={new URL(window.location.href).toString()}>
-                                {({ copied, copy }) => (
-                                    <Button color={copied ? 'teal' : 'blue'} onClick={copy}>
-                                        {copied ? 'Copied url' : 'Copy url'}
-                                    </Button>
-                                )}
-                            </CopyButton>
+                            <Button color={copied ? 'teal' : 'blue'} onClick={() => copy(window.location.href)}>
+                                {copied ? 'Copied url' : 'Copy url'}
+                            </Button>
                         )}
                         <NativeSelect
                             id="theme-select"

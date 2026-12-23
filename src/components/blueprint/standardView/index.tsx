@@ -37,6 +37,7 @@ import SnapshotModal from "../snapshotView/SnapshotView.tsx";
 import { useSeedResultsContainer } from "../../../modules/state/analysisResultProvider.tsx";
 import { useDownloadSeedResults } from "../../../modules/state/downloadProvider.tsx";
 import { useShopQueue } from "../../../modules/state/shopQueueProvider.tsx";
+import { SeedBar } from "../../SeedQueue.tsx";
 import type { Blinds } from "../../../modules/state/store.ts";
 import type { Tag } from "../../../modules/balatrots/enum/Tag.ts";
 import type { Ante, Pack } from "../../../modules/ImmolateWrapper/CardEngines/Cards.ts";
@@ -561,6 +562,7 @@ function Main() {
     return (
         <AppShell.Main>
             {!SeedResults && <HomePage />}
+            {SeedResults && <SeedBar />}
             {SeedResults && viewMode === 'blueprint' && <SeedExplorer />}
             {SeedResults && viewMode === 'text' && <Index />}
             {SeedResults && viewMode === 'simple' && <Simple />}
