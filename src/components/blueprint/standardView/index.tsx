@@ -579,6 +579,7 @@ declare global {
 
 export function Blueprint() {
     const { width } = useViewportSize();
+    const navbarHidden = useCardStore(state => state.applicationState.navbarHidden);
     const settingsOpened = useCardStore(state => state.applicationState.settingsOpen);
     const outputOpened = useCardStore(state => state.applicationState.asideOpen);
     const download = useDownloadSeedResults()
@@ -603,7 +604,7 @@ export function Blueprint() {
                 width: { base: '100%', md: 400, lg: 400 },
                 breakpoint: 'sm',
                 collapsed: {
-                    desktop: !(width > 1000) && !settingsOpened,
+                    desktop: width > 1000 ? navbarHidden : !settingsOpened,
                     mobile: !settingsOpened
                 },
             }}

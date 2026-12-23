@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseSeedList } from "../src/modules/utils";
+import { parseSeedList, parseSeedText } from "../src/modules/utils";
 
 describe("parseSeedList", () => {
     it("accepts newline, comma and whitespace separated seeds and dedupes", () => {
@@ -14,8 +14,24 @@ describe("parseSeedList", () => {
         expect(parseSeedList("ALEEB,PIROCKS, WEEJOKER;ABC1\tABC2|ABC3")).toEqual(["ALEEB", "PIROCKS", "WEEJOKER", "ABC1", "ABC2", "ABC3"]);
     });
 
-    it("sanitizes zeros and junk, and ignores blank and # lines", () => {
-        expect(parseSeedList("# mine\r\n\r\na0b-c!d 123456789ABC")).toEqual(["AOBCD", "12345678"]);
+    it("reads zeros as O and ignores blank and # lines", () => {
+        expect(parseSeedList("# mine\r\n\r\na0b")).toEqual(["AOB"]);
+    });
+
+    it.each([
+        ["ALEEB,16661,PIROCKS", ["ALEEB", "16661", "PIROCKS"], []],
+        ["SEED,ALEEB,PIROCKS", ["SEED", "ALEEB", "PIROCKS"], []],
+        ["seed\nALEEB", ["ALEEB"], []],
+        ["SEED\nALEEB", ["SEED", "ALEEB"], []],
+        ["ALEEB-PIROCKS", ["ALEEB", "PIROCKS"], []],
+        ["1. ALEEB\n2) PIROCKS\n- WEEJOKER", ["ALEEB", "PIROCKS", "WEEJOKER"], []],
+        ["11111\n22222", ["11111", "22222"], []],
+        ["ALEEB 120\nPIROCKS 7.5", ["ALEEB", "PIROCKS"], ["120", "7.5"]],
+        ["ALEEBPIROCKS ABC1", ["ABC1"], ["ALEEBPIROCKS"]],
+        ["ALEEB, great joker seed", ["ALEEB"], ["great joker seed"]],
+        ["ALEEB PIROCKS, WEEJOKER", ["ALEEB", "PIROCKS", "WEEJOKER"], []],
+    ])("reads %j without losing or adding seeds", (text, seeds, skipped) => {
+        expect(parseSeedText(text)).toEqual({ seeds, skipped });
     });
 });
 
@@ -215,11 +231,19 @@ describe("seed queue", () => {
         expect(currentUrl()).not.toContain("seeds=");
     });
 
-    it("forgets the list on reset", async () => {
+    it("keeps the saved list when a link opens one of its seeds", async () => {
+        (await openStore()).getState().setSeedQueue(["ALEEB", "PIROCKS"]);
+        expect((await openStore("/?seed=PIROCKS")).getState().seedQueue).toEqual({ seeds: ["ALEEB", "PIROCKS"], index: 1 });
+    });
+
+    it("keeps the list through a reset, back on the home page", async () => {
         const store = await openStore();
         store.getState().setSeedQueue(["ALEEB", "PIROCKS"]);
         store.getState().reset();
-        expect(store.getState().seedQueue.seeds).toEqual([]);
-        expect((await openStore()).getState().seedQueue.seeds).toEqual([]);
+        expect(store.getState().seedQueue).toEqual({ seeds: ["ALEEB", "PIROCKS"], index: -1 });
+        const reloaded = (await openStore(currentUrl())).getState();
+        expect(reloaded.seedQueue).toEqual({ seeds: ["ALEEB", "PIROCKS"], index: -1 });
+        expect(reloaded.immolateState.seed).toBe("");
+        expect(reloaded.applicationState.start).toBe(false);
     });
 });

@@ -10,29 +10,44 @@ export function sanitizeSeed(seed: string): string {
 }
 
 /**
- * Pulls seeds out of pasted text: one per line, separated by spaces, commas,
- * semicolons, pipes or tabs, or as the first column of a CSV. Purely numeric
- * fields after the first are treated as score columns and skipped.
+ * Pulls seeds out of pasted text, in any mix of lines, spaces, commas, semicolons,
+ * pipes, tabs and dashes. List numbering, score columns, notes and anything that
+ * cannot be a seed are left out and reported in `skipped`, never cut to fit.
  */
-export function parseSeedList(text: string): Array<string> {
+export function parseSeedText(text: string): { seeds: Array<string>; skipped: Array<string> } {
     const seeds = new Set<string>();
+    const skipped: Array<string> = [];
     const add = (token: string) => {
-        const seed = sanitizeSeed(token);
-        if (seed) seeds.add(seed);
+        const trimmed = token.replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, '');
+        if (!trimmed) return;
+        if (/^[a-z0-9]{1,8}$/i.test(trimmed)) seeds.add(sanitizeSeed(trimmed));
+        else skipped.push(trimmed);
     };
-    for (const rawLine of text.split(/\r?\n/)) {
-        const line = rawLine.trim();
-        if (!line || line.startsWith('#')) continue;
-        if (/[,;|\t]/.test(line)) {
-            const [first, ...rest] = line.split(/[,;|\t]/).map((field) => field.trim());
-            if (first.toLowerCase() === 'seed') continue;
-            add(first);
-            rest.filter((field) => /[a-z]/i.test(field)).forEach(add);
-        } else {
-            line.split(/\s+/).forEach(add);
+    const lines = text.split(/\r?\n/)
+        .map((line) => line.trim().replace(/^(\d+[.)]|[-*•])\s+/, ''))
+        .filter((line) => line && !line.startsWith('#'));
+
+    lines.forEach((line, lineNumber) => {
+        const isDelimited = /[,;|\t]/.test(line);
+        const [first, ...rest] = line.split(isDelimited ? /[,;|\t]/ : /\s+/).map((field) => field.trim()).filter(Boolean);
+        if (!first) return;
+        const isHeader = lineNumber === 0 && lines.length > 1
+            && (isDelimited ? /^"?seed"?$/i.test(first) : line === 'seed' || line === 'Seed');
+        if (isHeader) return;
+
+        first.split(/[\s-]+/).forEach(add);
+        // "ALEEB, 11, 1.5" is a seed and its scores. One number among other seeds is a seed.
+        const isScoreRow = rest.every((field) => /^[-+]?[\d.]+%?$/.test(field));
+        for (const field of rest) {
+            if (isScoreRow || /\s/.test(field)) skipped.push(field);
+            else field.split('-').forEach(add);
         }
-    }
-    return [...seeds];
+    });
+    return { seeds: [...seeds], skipped };
+}
+
+export function parseSeedList(text: string): Array<string> {
+    return parseSeedText(text).seeds;
 }
 
 export function getStandardCardPosition(rank: string, suit: string) {

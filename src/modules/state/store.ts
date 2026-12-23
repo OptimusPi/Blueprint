@@ -39,6 +39,8 @@ export interface InitialState {
         viewMode: string
         start: boolean;
         settingsOpen: boolean;
+        /** Settings panel collapsed on wide screens, where settingsOpen does not apply. */
+        navbarHidden: boolean;
         asideOpen: boolean;
         selectOptionsModalOpen: boolean;
         featuresModalOpen: boolean;
@@ -123,6 +125,7 @@ interface StoreActions {
     setSelectedAnte: (selectedAnte: number) => void;
     setSelectedBlind: (selectedBlind: Blinds) => void;
     toggleSettings: () => void;
+    toggleNavbar: () => void;
     toggleOutput: () => void;
     setMiscSource: (source: string) => void;
     setAsideTab: (tab: string) => void;
@@ -174,6 +177,7 @@ const initialState: InitialState = {
         viewMode: 'blueprint',
         start: false,
         settingsOpen: true,
+        navbarHidden: false,
         asideOpen: false,
         selectOptionsModalOpen: false,
         featuresModalOpen: false,
@@ -247,7 +251,7 @@ function buildUrl(immolateState: InitialState['immolateState'], seeds: Array<str
 
     let pathAndQuery = `${window.location.pathname}?${params.toString()}`;
     let linkedSeeds: Array<string> = [];
-    if (seeds.length > 0) {
+    if (seeds.length > 0 && immolateState.seed) {
         const prefix = `${pathAndQuery}&seeds=`;
         let budget = MAX_PATH_AND_QUERY - prefix.length;
         const fitFrom = (start: number) => {
@@ -375,9 +379,10 @@ function loadSeedQueue(): InitialState['seedQueue'] {
         const linked = getSeedListFromUrl();
         const stored = parseSeedList(localStorage.getItem(SEED_LIST_KEY) ?? '');
         // Reloading a list too long for the URL brings back all of it. Otherwise
-        // the link wins, so a link to a single seed opens just that seed.
+        // the link wins, except that a lone seed from the saved list keeps the list.
         const isOwnList = linked.length > 0 && buildUrl(immolateState, stored).linkedSeeds.join('-') === linked.join('-');
-        const seeds = !seed || isOwnList ? stored : linked;
+        const isSavedSeed = linked.length === 0 && stored.includes(seed);
+        const seeds = !seed || isOwnList || isSavedSeed ? stored : linked;
         return { seeds, index: seeds.indexOf(seed) };
     } catch {
         return initialState.seedQueue;
@@ -560,6 +565,9 @@ export const useCardStore = create<CardStore>()(
                     setSelectedBlind: (selectedBlind) => set((prev) => {
                         prev.applicationState.selectedBlind = selectedBlind
                     }, undefined, 'Global/SetSelectedBlind'),
+                    toggleNavbar: () => set((prev) => {
+                        prev.applicationState.navbarHidden = !prev.applicationState.navbarHidden;
+                    }, undefined, 'Global/ToggleNavbar'),
                     toggleSettings: () => set((prev) => {
                         prev.applicationState.settingsOpen = !prev.applicationState.settingsOpen;
                     }, undefined, 'Global/ToggleSettings'),
@@ -774,8 +782,9 @@ export const useCardStore = create<CardStore>()(
                     }, undefined, 'Deck/ClearDeck'),
 
                     reset: () => {
-                        saveSeedList([]);
-                        set(initialState, undefined, 'Global/Reset');
+                        // The pasted list outlives a reset; its own trash button clears it.
+                        const { seeds } = get().seedQueue;
+                        set({ ...initialState, seedQueue: { seeds, index: -1 } }, undefined, 'Global/Reset');
                     },
                 })
             ),
@@ -799,7 +808,7 @@ export const useCardStore = create<CardStore>()(
     )
 )
 
-/** How many seeds from the front of the list the shareable URL has room for. */
+/** How many seeds of the list the shareable URL has room for. */
 export function useLinkedSeedCount(): number {
     return useCardStore(state => buildUrl(state.immolateState, state.seedQueue.seeds).linkedSeeds.length);
 }

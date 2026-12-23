@@ -3,14 +3,14 @@ import { ActionIcon, Badge, Button, Group, Stack, Text, Textarea, Tooltip } from
 import { useClipboard } from "@mantine/hooks";
 import { IconCheck, IconChevronLeft, IconChevronRight, IconCopy, IconPlayerSkipBack, IconPlayerSkipForward, IconTrash } from "@tabler/icons-react";
 import { useCardStore, useLinkedSeedCount } from "../modules/state/store.ts";
-import { parseSeedList } from "../modules/utils.ts";
+import { parseSeedText } from "../modules/utils.ts";
 
 const STALE_REPEAT_MS = 50;
 
 function ownsArrowKeys(target: EventTarget | null) {
     if (!(target instanceof HTMLElement)) return false;
     if (target instanceof HTMLInputElement) return !['radio', 'checkbox'].includes(target.type);
-    return target.isContentEditable || !!target.closest('textarea, select, [role="dialog"]');
+    return target.isContentEditable || !!target.closest('textarea, [role="dialog"]');
 }
 
 export function SeedQueueHotkeys() {
@@ -45,19 +45,33 @@ export function SeedQueueHotkeys() {
     return null;
 }
 
-export function SeedBar() {
+/** Position in the list, and whether each direction has anywhere to go. */
+function useQueuePosition() {
     const seed = useCardStore(state => state.immolateState.seed);
     const { seeds, index } = useCardStore(state => state.seedQueue);
+    // A seed typed by hand can be off the list, and then both ends are still reachable.
+    const onList = seeds[index] === seed;
+    return {
+        seed,
+        seeds,
+        label: `${onList ? index + 1 : '–'} / ${seeds.length}`,
+        atFirst: onList && index === 0,
+        atLast: onList && index === seeds.length - 1,
+    };
+}
+
+export function SeedBar() {
+    const { seed, seeds, label, atFirst, atLast } = useQueuePosition();
+    const linkedSeeds = useLinkedSeedCount();
     const stepSeedQueue = useCardStore(state => state.stepSeedQueue);
     const { copied, copy } = useClipboard({ timeout: 1000 });
     const hasQueue = seeds.length > 0;
 
     return (
-        <Group
+        <Stack
             id="seed-bar"
-            justify="center"
-            gap="xs"
-            wrap="nowrap"
+            align="center"
+            gap={4}
             py="xs"
             mt="calc(var(--mantine-spacing-md) * -1)"
             pos="sticky"
@@ -65,60 +79,67 @@ export function SeedBar() {
             bg="var(--mantine-color-body)"
             style={{ zIndex: 99 }}
         >
-            {hasQueue && (
-                <ActionIcon variant="filled" size={44} onClick={() => stepSeedQueue(-1)} disabled={index <= 0} aria-label="Previous seed">
-                    <IconChevronLeft size={28} />
-                </ActionIcon>
+            <Group justify="center" gap="xs" wrap="nowrap" w="100%">
+                {hasQueue && (
+                    <ActionIcon variant="filled" size={44} onClick={() => stepSeedQueue(-1)} disabled={atFirst} aria-label="Previous seed">
+                        <IconChevronLeft size={28} />
+                    </ActionIcon>
+                )}
+                <Button
+                    variant="default"
+                    h={44}
+                    flex="0 1 210px"
+                    miw={0}
+                    px="xs"
+                    rightSection={copied ? <IconCheck size={18} /> : <IconCopy size={18} />}
+                    onClick={() => copy(seed)}
+                    aria-label={`Copy seed ${seed}`}
+                >
+                    <Stack gap={0} align="center">
+                        <Text fw={700} fz="lg" lh={1.1} ff="monospace">{seed}</Text>
+                        <Text fz={11} lh={1.1} c="dimmed">
+                            {copied ? 'Copied!' : hasQueue ? label : 'Tap to copy'}
+                        </Text>
+                    </Stack>
+                </Button>
+                {hasQueue && (
+                    <ActionIcon variant="filled" size={44} onClick={() => stepSeedQueue(1)} disabled={atLast} aria-label="Next seed">
+                        <IconChevronRight size={28} />
+                    </ActionIcon>
+                )}
+            </Group>
+            {linkedSeeds < seeds.length && (
+                <Text size="xs" c="orange">
+                    The URL has room for {linkedSeeds} of {seeds.length} seeds.
+                </Text>
             )}
-            <Button
-                variant="default"
-                h={44}
-                w={210}
-                px="xs"
-                rightSection={copied ? <IconCheck size={18} /> : <IconCopy size={18} />}
-                onClick={() => copy(seed)}
-                aria-label={`Copy seed ${seed}`}
-            >
-                <Stack gap={0} align="center">
-                    <Text fw={700} fz="lg" lh={1.1} ff="monospace">{seed}</Text>
-                    <Text fz={11} lh={1.1} c="dimmed">
-                        {copied ? 'Copied!' : hasQueue ? `${index + 1} / ${seeds.length}` : 'Tap to copy'}
-                    </Text>
-                </Stack>
-            </Button>
-            {hasQueue && (
-                <ActionIcon variant="filled" size={44} onClick={() => stepSeedQueue(1)} disabled={index === seeds.length - 1} aria-label="Next seed">
-                    <IconChevronRight size={28} />
-                </ActionIcon>
-            )}
-        </Group>
+        </Stack>
     );
 }
 
 function SeedQueueControls() {
-    const { seeds, index } = useCardStore(state => state.seedQueue);
+    const { seeds, label, atFirst, atLast } = useQueuePosition();
     const stepSeedQueue = useCardStore(state => state.stepSeedQueue);
     const jumpSeedQueue = useCardStore(state => state.jumpSeedQueue);
     if (seeds.length === 0) return null;
 
-    const last = seeds.length - 1;
     return (
         <Group gap={4} wrap="nowrap">
-            <ActionIcon variant="default" size="sm" onClick={() => jumpSeedQueue(0)} disabled={index === 0} aria-label="First seed">
+            <ActionIcon variant="default" size="sm" onClick={() => jumpSeedQueue(0)} disabled={atFirst} aria-label="First seed">
                 <IconPlayerSkipBack size={14} />
             </ActionIcon>
-            <ActionIcon variant="default" size="sm" onClick={() => stepSeedQueue(-1)} disabled={index <= 0} aria-label="Previous seed">
+            <ActionIcon variant="default" size="sm" onClick={() => stepSeedQueue(-1)} disabled={atFirst} aria-label="Previous seed">
                 <IconChevronLeft size={14} />
             </ActionIcon>
             <Tooltip label="Left / Right arrows step, Home / End jump">
                 <Badge variant="light" size="lg" style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
-                    {index + 1} / {seeds.length}
+                    {label}
                 </Badge>
             </Tooltip>
-            <ActionIcon variant="default" size="sm" onClick={() => stepSeedQueue(1)} disabled={index === last} aria-label="Next seed">
+            <ActionIcon variant="default" size="sm" onClick={() => stepSeedQueue(1)} disabled={atLast} aria-label="Next seed">
                 <IconChevronRight size={14} />
             </ActionIcon>
-            <ActionIcon variant="default" size="sm" onClick={() => jumpSeedQueue(last)} disabled={index === last} aria-label="Last seed">
+            <ActionIcon variant="default" size="sm" onClick={() => jumpSeedQueue(seeds.length - 1)} disabled={atLast} aria-label="Last seed">
                 <IconPlayerSkipForward size={14} />
             </ActionIcon>
         </Group>
@@ -127,12 +148,11 @@ function SeedQueueControls() {
 
 export function SeedQueuePanel() {
     const queueLength = useCardStore(state => state.seedQueue.seeds.length);
-    const linkedSeeds = useLinkedSeedCount();
     const setSeedQueue = useCardStore(state => state.setSeedQueue);
     const clearSeedQueue = useCardStore(state => state.clearSeedQueue);
     const setStart = useCardStore(state => state.setStart);
     const [text, setText] = useState('');
-    const parsed = parseSeedList(text);
+    const { seeds: parsed, skipped } = parseSeedText(text);
 
     const load = () => {
         if (parsed.length === 0) return;
@@ -160,6 +180,11 @@ export function SeedQueuePanel() {
                     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) load();
                 }}
             />
+            {skipped.length > 0 && (
+                <Text size="xs" c="orange" lineClamp={3}>
+                    Not seeds, skipping {skipped.length}: {skipped.slice(0, 20).join(', ')}
+                </Text>
+            )}
             <Button id="seed-list-load" size="xs" onClick={load} disabled={parsed.length === 0}>
                 {parsed.length === 0 ? 'Load seeds' : `Load ${parsed.length} seed${parsed.length === 1 ? '' : 's'}`}
             </Button>
@@ -172,11 +197,6 @@ export function SeedQueuePanel() {
                         </ActionIcon>
                     </Tooltip>
                 </Group>
-            )}
-            {linkedSeeds < queueLength && (
-                <Text size="xs" c="orange">
-                    The URL has room for {linkedSeeds} of {queueLength} seeds.
-                </Text>
             )}
         </Stack>
     );
