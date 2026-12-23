@@ -22,11 +22,12 @@ describe("parseSeedList", () => {
 describe("seed queue", () => {
     let stored: Map<string, string>;
 
-    let location: { pathname: string; search: string; hash: string };
+    let getSeedLink: () => string;
+    let location: { origin: string; pathname: string; search: string; hash: string };
 
     async function openStore(url = "/") {
-        const { pathname, search, hash } = new URL(url, "http://localhost");
-        location = { pathname, search, hash };
+        const { origin, pathname, search, hash } = new URL(url, "http://localhost");
+        location = { origin, pathname, search, hash };
         const replaceState = (_state: unknown, _title: string, next: string) => {
             const parsed = new URL(next, "http://localhost");
             location.search = parsed.search;
@@ -34,7 +35,9 @@ describe("seed queue", () => {
         };
         vi.stubGlobal("window", { location, history: { replaceState } });
         vi.resetModules();
-        return (await import("../src/modules/state/store")).useCardStore;
+        const module = await import("../src/modules/state/store");
+        getSeedLink = module.getSeedLink;
+        return module.useCardStore;
     }
 
     const currentUrl = () => {
@@ -137,6 +140,42 @@ describe("seed queue", () => {
         store.getState().jumpSeedQueue(1500);
         const reloaded = await openStore(currentUrl());
         expect(reloaded.getState().seedQueue).toEqual({ seeds, index: 1500 });
+    });
+
+    it("links to the seed on screen before the address bar catches up", async () => {
+        const seeds = ["ALEEB", "PIROCKS", "WEEJOKER"];
+        const store = await openStore("/Blueprint/");
+        store.getState().setSeedQueue(seeds);
+        currentUrl();
+        store.getState().stepSeedQueue(1);
+        const link = getSeedLink();
+        expect(location.search).toContain("seed=ALEEB");
+        expect(link).toMatch(/^http:\/\/localhost\/Blueprint\/\?seed=PIROCKS&/);
+        stored.clear();
+        expect((await openStore(link)).getState().seedQueue).toEqual({ seeds, index: 1 });
+    });
+
+    it.each([0, 901, 902, 1500, 1999])("keeps seed %i of 2000 in the list its link carries", async (index) => {
+        const seeds = Array.from({ length: 2000 }, (_, i) => `S${1111111 + i}`.replace(/0/g, "A"));
+        const store = await openStore("/Blueprint/");
+        store.getState().setSeedQueue(seeds);
+        store.getState().jumpSeedQueue(index);
+        const link = getSeedLink();
+        const length = link.length - location.origin.length;
+        expect(length).toBeLessThanOrEqual(8192);
+        expect(length + 9).toBeGreaterThan(8192);
+        stored.clear();
+        const { seedQueue, immolateState } = (await openStore(link)).getState();
+        expect(immolateState.seed).toBe(seeds[index]);
+        expect(seedQueue.seeds[seedQueue.index]).toBe(seeds[index]);
+        const start = seeds.indexOf(seedQueue.seeds[0]);
+        expect(seedQueue.seeds).toEqual(seeds.slice(start, start + seedQueue.seeds.length));
+    });
+
+    it("opens a shared part of the saved list as just that part", async () => {
+        (await openStore()).getState().setSeedQueue(["ALEEB", "PIROCKS", "WEEJOKER"]);
+        const opened = await openStore("/?seed=ALEEB&seeds=ALEEB-PIROCKS");
+        expect(opened.getState().seedQueue.seeds).toEqual(["ALEEB", "PIROCKS"]);
     });
 
     it("opens old comma links", async () => {

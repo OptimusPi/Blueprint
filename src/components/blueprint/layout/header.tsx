@@ -2,7 +2,7 @@ import React from "react";
 import {useClipboard, useViewportSize} from "@mantine/hooks";
 import {ActionIcon, AppShell, Box, Burger, Button, Center, Container, Group, NativeSelect, Title, Tooltip, useMantineColorScheme} from "@mantine/core";
 import {IconMoon, IconSun} from "@tabler/icons-react";
-import {useCardStore} from "../../../modules/state/store.ts";
+import {getSeedLink, useCardStore} from "../../../modules/state/store.ts";
 import SearchSeedInput from "../../searchInput.tsx";
 import {GaEvent} from "../../../modules/useGA.ts";
 import {themeNames, useBlueprintTheme} from "../../../modules/state/themeProvider.tsx";
@@ -36,7 +36,7 @@ export default function Header() {
                     <Group align={'center'} wrap="nowrap" gap={width > 600 ? 'md' : 'xs'}>
                         {width > 600 && start && <Box id="search-input-header"><SearchSeedInput /></Box>}
                         {width > 700 && start && (
-                            <Button color={copied ? 'teal' : 'blue'} onClick={() => copy(window.location.href)}>
+                            <Button color={copied ? 'teal' : 'blue'} onClick={() => copy(getSeedLink())}>
                                 {copied ? 'Copied url' : 'Copy url'}
                             </Button>
                         )}

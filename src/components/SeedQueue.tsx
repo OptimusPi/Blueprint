@@ -175,7 +175,7 @@ export function SeedQueuePanel() {
             )}
             {linkedSeeds < queueLength && (
                 <Text size="xs" c="orange">
-                    The URL has room for the first {linkedSeeds} of {queueLength} seeds.
+                    The URL has room for {linkedSeeds} of {queueLength} seeds.
                 </Text>
             )}
         </Stack>

@@ -229,7 +229,10 @@ const initialState: InitialState = {
 // do not count.
 const MAX_PATH_AND_QUERY = 8192;
 
-/** The shareable URL, holding as many whole seeds from the list as fit. */
+/**
+ * The shareable URL. A list that does not fit is cut to a run of whole seeds that
+ * includes the current one.
+ */
 function buildUrl(immolateState: InitialState['immolateState'], seeds: Array<string>) {
     const params = new URLSearchParams(window.location.search);
     const ignoreKeys = ['selectedOptions', 'cardsPerAnte', 'showmanOwned', 'gameVersion']; // Keys to ignore when updating URL
@@ -243,17 +246,37 @@ function buildUrl(immolateState: InitialState['immolateState'], seeds: Array<str
     params.delete('seedIndex');
 
     let pathAndQuery = `${window.location.pathname}?${params.toString()}`;
-    let linkedSeeds = 0;
+    let linkedSeeds: Array<string> = [];
     if (seeds.length > 0) {
         const prefix = `${pathAndQuery}&seeds=`;
         let budget = MAX_PATH_AND_QUERY - prefix.length;
-        for (const seed of seeds) {
-            const cost = seed.length + (linkedSeeds > 0 ? 1 : 0);
-            if (cost > budget) break;
-            budget -= cost;
-            linkedSeeds++;
+        const fitFrom = (start: number) => {
+            let end = start;
+            let left = budget;
+            while (end < seeds.length) {
+                left -= seeds[end].length + (end > start ? 1 : 0);
+                if (left < 0) break;
+                budget = left;
+                end++;
+            }
+            return end;
+        };
+        const fullBudget = budget;
+        let start = 0;
+        let end = fitFrom(0);
+        const current = seeds.indexOf(immolateState.seed);
+        if (current >= end) {
+            budget = fullBudget;
+            start = current;
+            end = fitFrom(current);
+            // Near the end of the list, spend what is left on the seeds before.
+            while (start > 0 && seeds[start - 1].length + 1 <= budget) {
+                start--;
+                budget -= seeds[start].length + 1;
+            }
         }
-        if (linkedSeeds > 0) pathAndQuery = prefix + seeds.slice(0, linkedSeeds).join('-');
+        linkedSeeds = seeds.slice(start, end);
+        if (linkedSeeds.length > 0) pathAndQuery = prefix + linkedSeeds.join('-');
     }
     return { url: pathAndQuery + window.location.hash, linkedSeeds };
 }
@@ -347,12 +370,13 @@ const SEED_LIST_KEY = 'blueprint-seed-list';
 function loadSeedQueue(): InitialState['seedQueue'] {
     if (typeof window === 'undefined') return initialState.seedQueue;
     try {
-        const { seed } = getImmolateStateFromUrl();
+        const immolateState = { ...initialState.immolateState, ...getImmolateStateFromUrl() };
+        const { seed } = immolateState;
         const linked = getSeedListFromUrl();
         const stored = parseSeedList(localStorage.getItem(SEED_LIST_KEY) ?? '');
         // Reloading a list too long for the URL brings back all of it. Otherwise
         // the link wins, so a link to a single seed opens just that seed.
-        const isOwnList = linked.length > 0 && linked.every((s, i) => s === stored[i]);
+        const isOwnList = linked.length > 0 && buildUrl(immolateState, stored).linkedSeeds.join('-') === linked.join('-');
         const seeds = !seed || isOwnList ? stored : linked;
         return { seeds, index: seeds.indexOf(seed) };
     } catch {
@@ -777,7 +801,13 @@ export const useCardStore = create<CardStore>()(
 
 /** How many seeds from the front of the list the shareable URL has room for. */
 export function useLinkedSeedCount(): number {
-    return useCardStore(state => buildUrl(state.immolateState, state.seedQueue.seeds).linkedSeeds);
+    return useCardStore(state => buildUrl(state.immolateState, state.seedQueue.seeds).linkedSeeds.length);
+}
+
+/** Link to the seed on screen. The address bar lags behind it by the debounce above. */
+export function getSeedLink(): string {
+    const { immolateState, seedQueue } = useCardStore.getState();
+    return window.location.origin + buildUrl(immolateState, seedQueue.seeds).url;
 }
 
 /**
