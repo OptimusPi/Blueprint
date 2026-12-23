@@ -108,9 +108,9 @@ function HeroText() {
                                 component={'a'}
                                 fz={'sm'}
                                 style={{ textDecoration: 'underline'}}
-                                href={'https://github.com/OptimusPi/MotelyJAML/releases/tag/v1.0.0'}
+                                href={'https://seedfinder.app'}
                             >
-                                MotelyJAML
+                                seedfinder.app
                             </Text>
                             {" "}by pifreak
                         </Text>
