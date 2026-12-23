@@ -115,7 +115,7 @@ describe("seed queue", () => {
 
         stored.clear();
         const opened = await openStore(link);
-        expect(opened.getState().seedQueue).toEqual({ seeds, index: 150 });
+        expect(opened.getState().seedQueue).toMatchObject({ seeds, index: 150 });
         expect(opened.getState().immolateState.seed).toBe(seeds[150]);
     });
 
@@ -155,7 +155,7 @@ describe("seed queue", () => {
         store.getState().setSeedQueue(seeds);
         store.getState().jumpSeedQueue(1500);
         const reloaded = await openStore(currentUrl());
-        expect(reloaded.getState().seedQueue).toEqual({ seeds, index: 1500 });
+        expect(reloaded.getState().seedQueue).toMatchObject({ seeds, index: 1500 });
     });
 
     it("links to the seed on screen before the address bar catches up", async () => {
@@ -168,7 +168,7 @@ describe("seed queue", () => {
         expect(location.search).toContain("seed=ALEEB");
         expect(link).toMatch(/^http:\/\/localhost\/Blueprint\/\?seed=PIROCKS&/);
         stored.clear();
-        expect((await openStore(link)).getState().seedQueue).toEqual({ seeds, index: 1 });
+        expect((await openStore(link)).getState().seedQueue).toMatchObject({ seeds, index: 1 });
     });
 
     it.each([0, 901, 902, 1500, 1999])("keeps seed %i of 2000 in the list its link carries", async (index) => {
@@ -196,7 +196,7 @@ describe("seed queue", () => {
 
     it("opens old comma links", async () => {
         const store = await openStore("/?seed=PIROCKS&seeds=ALEEB%2CPIROCKS&seedIndex=1");
-        expect(store.getState().seedQueue).toEqual({ seeds: ["ALEEB", "PIROCKS"], index: 1 });
+        expect(store.getState().seedQueue).toMatchObject({ seeds: ["ALEEB", "PIROCKS"], index: 1 });
         store.getState().stepSeedQueue(-1);
         expect(currentUrl()).toMatch(/\?seed=ALEEB&(?!.*seedIndex).*&seeds=ALEEB-PIROCKS$/);
     });
@@ -219,7 +219,7 @@ describe("seed queue", () => {
 
     it("restores the list on a bare visit but not over a single-seed link", async () => {
         (await openStore()).getState().setSeedQueue(["ALEEB", "PIROCKS"]);
-        expect((await openStore()).getState().seedQueue).toEqual({ seeds: ["ALEEB", "PIROCKS"], index: -1 });
+        expect((await openStore()).getState().seedQueue).toMatchObject({ seeds: ["ALEEB", "PIROCKS"], index: -1 });
         expect((await openStore("/?seed=ABC1")).getState().seedQueue.seeds).toEqual([]);
     });
 
@@ -233,17 +233,53 @@ describe("seed queue", () => {
 
     it("keeps the saved list when a link opens one of its seeds", async () => {
         (await openStore()).getState().setSeedQueue(["ALEEB", "PIROCKS"]);
-        expect((await openStore("/?seed=PIROCKS")).getState().seedQueue).toEqual({ seeds: ["ALEEB", "PIROCKS"], index: 1 });
+        expect((await openStore("/?seed=PIROCKS")).getState().seedQueue).toMatchObject({ seeds: ["ALEEB", "PIROCKS"], index: 1 });
     });
 
     it("keeps the list through a reset, back on the home page", async () => {
         const store = await openStore();
         store.getState().setSeedQueue(["ALEEB", "PIROCKS"]);
         store.getState().reset();
-        expect(store.getState().seedQueue).toEqual({ seeds: ["ALEEB", "PIROCKS"], index: -1 });
+        expect(store.getState().seedQueue).toMatchObject({ seeds: ["ALEEB", "PIROCKS"], index: -1 });
         const reloaded = (await openStore(currentUrl())).getState();
-        expect(reloaded.seedQueue).toEqual({ seeds: ["ALEEB", "PIROCKS"], index: -1 });
+        expect(reloaded.seedQueue).toMatchObject({ seeds: ["ALEEB", "PIROCKS"], index: -1 });
         expect(reloaded.immolateState.seed).toBe("");
         expect(reloaded.applicationState.start).toBe(false);
+    });
+
+    it.each(['clearSeedQueue', 'reset'] as const)("%s on a friend's list leaves the saved list alone", async (action) => {
+        (await openStore()).getState().setSeedQueue(['MINE1', 'MINE2']);
+        const store = await openStore('/?seeds=ALEEB-PIROCKS');
+        expect(store.getState().seedQueue.source).toBe('link');
+        store.getState()[action]();
+        expect(stored.get('blueprint-seed-list')).toBe('MINE1\nMINE2');
+    });
+    it('clears the saved list when it is the one on screen', async () => {
+        const store = await openStore();
+        store.getState().setSeedQueue(['MINE1']);
+        store.getState().clearSeedQueue();
+        expect((await openStore()).getState().seedQueue.seeds).toEqual([]);
+    });
+    it('does not overwrite a list saved by another tab', async () => {
+        const store = await openStore();
+        store.getState().setSeedQueue(['OLD1']);
+        stored.set('blueprint-seed-list', 'NEW1\nNEW2');
+        store.getState().setSelectedAnte(3);
+        expect(stored.get('blueprint-seed-list')).toBe('NEW1\nNEW2');
+    });
+    it('opens a link and steps when localStorage is blocked', async () => {
+        const blocked = () => { throw new Error('blocked'); };
+        vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+        const store = await openStore('/?seeds=ALEEB-PIROCKS');
+        store.getState().stepSeedQueue(1);
+        expect(store.getState().immolateState.seed).toBe('PIROCKS');
+    });
+    it('changes the seed and the position in one write', async () => {
+        const store = await openStore('/?seeds=ALEEB-PIROCKS-WEEJOKER');
+        const write = vi.spyOn(store.persist.getOptions().storage!, 'setItem');
+        store.getState().stepSeedQueue(1);
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(store.getState().immolateState.seed).toBe('PIROCKS');
+        expect(store.getState().seedQueue.index).toBe(1);
     });
 });
