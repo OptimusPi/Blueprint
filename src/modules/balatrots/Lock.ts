@@ -15,6 +15,16 @@ interface ILock {
 export class Lock implements ILock {
     private locked: Set<string> = new Set();
     private purchased: Set<string> = new Set();
+
+    /** Copies of the lock sets, for saving where a stream stands. */
+    exportLockState(): { locked: Set<string>; purchased: Set<string> } {
+        return { locked: new Set(this.locked), purchased: new Set(this.purchased) };
+    }
+
+    importLockState(state: { locked: Set<string>; purchased: Set<string> }): void {
+        this.locked = new Set(state.locked);
+        this.purchased = new Set(state.purchased);
+    }
     static firstLock = new Set(["Overstock Plus", "Liquidation", "Glow Up", "Reroll Glut", "Omen Globe", "Observatory", "Nacho Tong", "Recyclomancy", "Tarot Tycoon", "Planet Tycoon", "Money Tree", "Antimatter", "Illusion", "Petroglyph", "Retcon", "Palette"]);
     static ante2Lock = new Set(["The Mouth", "The Fish", "The Wall", "The House", "The Mark", "The Wheel", "The Arm", "The Water", "The Needle", "The Flint", "Negative Tag", "Standard Tag", "Meteor Tag", "Buffoon Tag", "Handy Tag", "Garbage Tag", "Ethereal Tag", "Top-up Tag", "Orbital Tag"]);
 

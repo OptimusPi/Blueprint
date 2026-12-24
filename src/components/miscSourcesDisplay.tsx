@@ -4,13 +4,28 @@ import { Carousel } from "@mantine/carousel";
 import { toHeaderCase } from "js-convert-case";
 import { LOCATIONS } from "../modules/const.ts";
 import { useCardStore } from "../modules/state/store.ts";
+import { useSeedOptionsContainer } from "../modules/state/optionsProvider.tsx";
+import { continueMiscSource } from "../modules/ImmolateWrapper";
 import { Joker_Final, StandardCard_Final } from "../modules/ImmolateWrapper/CardEngines/Cards.ts";
 import { BuyWrapper } from "./buyerWrapper.tsx";
 import { GameCard } from "./Rendering/cards.tsx";
 import MiscDeepDiveModal from "./MiscDeepDiveModal.tsx";
+import { useInfiniteCarousel } from "./useInfiniteCarousel.ts";
 import { BoosterPack, Boss, Tag , Voucher  } from "./Rendering/gameElements.tsx";
-import type { MiscCardSource } from "../modules/ImmolateWrapper";
+import type { MiscCardSource, MiscStreamCursor } from "../modules/ImmolateWrapper";
 import type { EmblaCarouselType } from 'embla-carousel';
+
+// Cards read on past each source's first page, keyed on the analysis's cursor so a
+// fresh analysis drops them and reopening a source keeps them.
+const miscContinuations = new WeakMap<MiscStreamCursor, { cards: Array<any>; cursor: MiscStreamCursor }>();
+
+// How many cards each scroll to the end adds.
+const MISC_PAGE = 15;
+
+function sourceCards(source: MiscCardSource): Array<any> {
+    const read = source.cursor && miscContinuations.get(source.cursor);
+    return read ? [...source.cards, ...read.cards] : source.cards;
+}
 
 export default function MiscCardSourcesDisplay({ miscSources, boosterQueue, bossQueue, tagQueue, voucherQueue, wheelQueue, auraQueue, draws }: {
     miscSources?: Array<MiscCardSource>,
@@ -28,6 +43,30 @@ export default function MiscCardSourcesDisplay({ miscSources, boosterQueue, boss
     const currentAnte = useCardStore(state => state.applicationState.selectedAnte);
     const [embla, setEmbla] = useState<EmblaCarouselType | null>(null);
     const [deepDiveSource, setDeepDiveSource] = useState<string | null>(null);
+    const options = useSeedOptionsContainer();
+    const deckCards = useCardStore(state => state.deckState.cards);
+    // Bumped after each read so the open source re-renders with its new cards.
+    const [, setReadCount] = useState(0);
+
+    const openSource = miscSources?.find(s => String(s.name) === currentSource);
+    const openCards = openSource ? sourceCards(openSource) : [];
+    // Scrolling the open source near its end reads its stream on by another page.
+    useInfiniteCarousel(embla, openCards.length, () => {
+        const base = openSource?.cursor;
+        if (!base) return;
+        try {
+            const saved = miscContinuations.get(base);
+            const next = continueMiscSource(saved?.cursor ?? base, MISC_PAGE, { ...options, customDeck: deckCards });
+            miscContinuations.set(base, { cards: [...(saved?.cards ?? []), ...next.cards], cursor: next.cursor });
+            setReadCount(n => n + 1);
+        } catch (e) {
+            console.error(`Failed to read on ${String(openSource?.name)}:`, e);
+        }
+    }, !!openSource?.cursor);
+    useEffect(() => {
+        if (!embla) return;
+        embla.reInit()
+    }, [embla, openCards.length])
     useEffect(() => {
         if (!embla) return;
         embla.reInit()
@@ -56,7 +95,7 @@ export default function MiscCardSourcesDisplay({ miscSources, boosterQueue, boss
             />
             <Title order={3} mb="xs">Card Sources</Title>
             <Accordion onChange={e => setCurrentSource(`${e}`)} variant={'separated'} value={currentSource}>
-                {miscSources.map(({ name, cards }: { name: string, cards: any }) => (
+                {miscSources.map((source) => ({ name: String(source.name), cards: sourceCards(source) })).map(({ name, cards }: { name: string, cards: any }) => (
                     <Accordion.Item key={String(name)} value={String(name)}>
                         {/* Control and button are siblings: Accordion.Control renders a
                             button, so the action cannot be nested inside it. */}

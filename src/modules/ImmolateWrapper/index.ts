@@ -31,6 +31,7 @@ import type { Voucher } from "../balatrots/enum/Voucher.ts";
 import type { Edition} from "../balatrots/enum/Edition.ts";
 import type { Seal} from "../balatrots/enum/Seal.ts";
 import type { DeckCard } from "../deckUtils.ts";
+import type { GameState } from "../balatrots/Game.ts";
 
 import type { PlayingCard } from "../balatrots/enum/cards/Card.ts";
 import type { StakeType } from "../balatrots/enum/Stake.ts";
@@ -49,6 +50,8 @@ export interface MiscCardSource {
     usesAnte?: boolean | undefined | null;
     beforeGeneration?: ((engine: Game) => void) | undefined;
     afterGeneration?: ((engine: Game) => void) | undefined;
+    /** Where this source's stream stands after its cards, to read on from. */
+    cursor?: MiscStreamCursor;
 }
 
 export interface CardEngine {
@@ -507,6 +510,157 @@ export const getMiscCardSources: (maxCards: number) => Array<MiscCardSource> = (
     ])
 };
 
+/** Where a stream stands, so it can be read on without replaying it. */
+export interface StreamCursor {
+    seed: string;
+    ante: number;
+    /** Index of the next card the stream will produce. */
+    next: number;
+    state: GameState;
+}
+
+/** The parts of a misc source that generation reads. */
+export interface MiscSourceDescriptor {
+    name: string;
+    cardType: string;
+    source: RNGSource | RandomQueueNames;
+    soulable?: boolean;
+    hasStickers?: boolean;
+    ante: number;
+}
+
+export interface MiscStreamCursor extends StreamCursor {
+    source: MiscSourceDescriptor;
+}
+
+function describeMiscSource(source: MiscCardSource, ante: number): MiscSourceDescriptor {
+    return {
+        name: String(source.name),
+        cardType: source.cardType,
+        source: source.source,
+        soulable: source.soulable,
+        hasStickers: source.hasStickers,
+        ante,
+    };
+}
+
+function showmanUpdater(engine: Game) {
+    return (showman: boolean) => engine.updateShowman(showman);
+}
+
+/** Shop cards `from` .. `from + count - 1` of `ante`, applying their buys and locks. */
+function generateShopItems(
+    engine: Game,
+    engineWrapper: CardEngineWrapper,
+    ante: number,
+    from: number,
+    count: number,
+    analyzeOptions: AnalyzeOptions
+) {
+    const cards: Array<any> = [];
+    const lockedCards = analyzeOptions.lockedCards || {};
+    const updateShowmanOwned = showmanUpdater(engine);
+    for (let i = from; i < from + count; i++) {
+        const key: `${number}-${LOCATIONS.SHOP}-${number}` = `${ante}-${LOCATIONS.SHOP}-${i}`;
+        const lockCardId = `ante_${ante}_shop_${i}`;
+        if (lockedCards[lockCardId]) {
+            engine.lock(lockedCards[lockCardId].name);
+        }
+        const shopItem = engine.nextShopItem(ante);
+        const spoilerSource = engine.hasSpoilersMap[shopItem.item.name];
+        let card;
+        if (engine.hasSpoilers && spoilerSource) {
+            const joker: JokerData = engine.peekJoker(spoilerSource, ante, true);
+            card = engineWrapper.makeGameCard(joker);
+        } else if (shopItem.type === Type.JOKER) {
+            card = engineWrapper.makeGameCard(shopItem.jokerData);
+        } else {
+            card = engineWrapper.makeGameCard(shopItem.item);
+        }
+        cards.push(card);
+        if (analyzeOptions && analyzeOptions.buys[key]) {
+            // A spoiled Soul/Judgement/Wraith was only peeked for display, which
+            // never advanced its joker stream. Buying it means it was actually
+            // opened, so pull one real draw to move the stream on - otherwise
+            // every later one keeps showing this same joker.
+            if (engine.hasSpoilers && spoilerSource) {
+                engine.nextJoker(spoilerSource, ante, true);
+            }
+            engineWrapper.handleBuy(card.name, "Card", updateShowmanOwned, analyzeOptions)
+        }
+    }
+    return cards;
+}
+
+/** Cards `from` .. `from + count - 1` of one misc source, applying their buys. */
+function generateMiscCards(
+    engine: Game,
+    engineWrapper: CardEngineWrapper,
+    source: MiscSourceDescriptor,
+    from: number,
+    count: number,
+    analyzeOptions: AnalyzeOptions
+) {
+    const generators: any = {
+        // @ts-expect-error reports types dont match.
+        "Joker": (...args: any) => engine.nextJoker(...args),
+        // @ts-expect-error reports types dont match.
+        "Planet": (...args: any) => engine.nextPlanet(...args),
+        // @ts-expect-error reports types dont match.
+        "Tarot": (...args: any) => engine.nextTarot(...args),
+        // @ts-expect-error reports types dont match.
+        "Spectral": (...args: any) => engine.nextSpectral(...args),
+        // @ts-expect-error reports types dont match.
+        "Standard": (src, a) => engine.nextStandardCard(a, src),
+    }
+    const updateShowmanOwned = showmanUpdater(engine);
+    const ante = source.ante;
+    const cards: Array<PackCard> = [];
+    for (let i = from; i < from + count; i++) {
+        const key = `${ante}-${source.name}-${i}`;
+        const generator = generators[source.cardType];
+        let card = generator(
+            source.source,
+            ante,
+            source.soulable ?? source.hasStickers ?? false
+        )
+        const spoilerSource = engine.hasSpoilersMap[card.name];
+        if (engine.hasSpoilers && spoilerSource) {
+            card = engine.peekJoker(spoilerSource, ante, true)
+        }
+        const generatedCard = engineWrapper.makeGameCard(card);
+        if (analyzeOptions && analyzeOptions.buys[key]) {
+            engineWrapper.handleBuy(generatedCard.name, "Card", updateShowmanOwned, analyzeOptions)
+        }
+        cards.push(generatedCard as unknown as PackCard);
+    }
+    return cards;
+}
+
+/**
+ * The next `count` cards of an ante's shop queue, read on from `cursor`. The
+ * engine is restored to where the cursor was saved, so nothing before it is
+ * rolled again and a page costs the same at any depth.
+ */
+export function continueShopQueue(cursor: StreamCursor, count: number, analyzeOptions: AnalyzeOptions) {
+    const engine = Game.fromState(cursor.seed, cursor.state);
+    const engineWrapper = new CardEngineWrapper(engine);
+    const n = Math.max(0, Math.floor(count) || 0);
+    const cards = generateShopItems(engine, engineWrapper, cursor.ante, cursor.next, n, analyzeOptions);
+    const next: StreamCursor = { seed: cursor.seed, ante: cursor.ante, next: cursor.next + n, state: engine.saveState() };
+    return { cards, cursor: next };
+}
+
+/** The next `count` cards of one misc source, read on from `cursor`. */
+export function continueMiscSource(cursor: MiscStreamCursor, count: number, analyzeOptions: AnalyzeOptions) {
+    const engine = Game.fromState(cursor.seed, cursor.state);
+    const engineWrapper = new CardEngineWrapper(engine);
+    const n = Math.max(0, Math.floor(count) || 0);
+    const cards = generateMiscCards(engine, engineWrapper, cursor.source, cursor.next, n, analyzeOptions);
+    const next: MiscStreamCursor = { ...cursor, next: cursor.next + n, state: engine.saveState() };
+    return { cards, cursor: next };
+}
+
 export function analyzeSeed(settings: AnalyzeSettings, analyzeOptions: AnalyzeOptions) {
 
     const seed = sanitizeSeed(settings.seed);
@@ -567,8 +721,6 @@ export function analyzeSeed(settings: AnalyzeSettings, analyzeOptions: AnalyzeOp
 
     const engineWrapper = new CardEngineWrapper(engine);
 
-    const lockedCards = analyzeOptions.lockedCards || {};
-
     const staticAnteQueues = {};
 
     function generateAnte(ante: number) {
@@ -593,40 +745,10 @@ export function analyzeSeed(settings: AnalyzeSettings, analyzeOptions: AnalyzeOp
         updateShowmanOwned(showmanIsPurchased);
 
         const shopDepth = Math.min(Math.max(0, Math.floor(settings.cardsPerAnte) || 0), MAX_SHOP_QUEUE_DEPTH);
-        for (let i = 0; i < shopDepth; i++) {
-            const key: `${number}-${LOCATIONS.SHOP}-${number}` = `${ante}-${LOCATIONS.SHOP}-${i}`;
-            const lockCardId = `ante_${ante}_shop_${i}`;
-            if (lockedCards[lockCardId]) {
-                engine.lock(lockedCards[lockCardId].name);
-            }
-            const shopItem = engine.nextShopItem(ante);
-            const spoilerSource = engine.hasSpoilersMap[shopItem.item.name];
-            if (engine.hasSpoilers && spoilerSource) {
-                const joker: JokerData = engine.peekJoker(spoilerSource, ante, true);
-                result.queue.push(
-                    engineWrapper.makeGameCard(joker)
-                )
-            } else if (shopItem.type === Type.JOKER) {
-                result.queue.push(
-                    engineWrapper.makeGameCard(shopItem.jokerData)
-                )
-            } else {
-                result.queue.push(
-                    engineWrapper.makeGameCard(shopItem.item)
-                )
-            }
-            if (analyzeOptions && analyzeOptions.buys[key]) {
-                // A spoiled Soul/Judgement/Wraith was only peeked for display, which
-                // never advanced its joker stream. Buying it means it was actually
-                // opened, so pull one real draw to move the stream on - otherwise
-                // every later one keeps showing this same joker.
-                if (engine.hasSpoilers && spoilerSource) {
-                    engine.nextJoker(spoilerSource, ante, true);
-                }
-                engineWrapper.handleBuy(result.queue[i].name, "Card", updateShowmanOwned, analyzeOptions)
-            }
-
-        }
+        result.queue.push(...generateShopItems(engine, engineWrapper, ante, 0, shopDepth, analyzeOptions));
+        // Where every stream stands once this ante's shop is generated, so the
+        // queue can be read on from here without replaying it.
+        result.shopCursor = { seed, ante, next: shopDepth, state: engine.saveState() };
 
         const voucherKey = `${ante}-${LOCATIONS.VOUCHER}-0`;
         if (analyzeOptions.buys && analyzeOptions.buys[voucherKey]) {
@@ -707,50 +829,28 @@ export function analyzeSeed(settings: AnalyzeSettings, analyzeOptions: AnalyzeOp
                 }
             }
         }
-        const generators: any = {
-            // @ts-expect-error reports types dont match.
-            "Joker": (...args: any) => engine.nextJoker(...args),
-            // @ts-expect-error reports types dont match.
-            "Planet": (...args: any) => engine.nextPlanet(...args),
-            // @ts-expect-error reports types dont match.
-            "Tarot": (...args: any) => engine.nextTarot(...args),
-            // @ts-expect-error reports types dont match.
-            "Spectral": (...args: any) => engine.nextSpectral(...args),
-            // @ts-expect-error reports types dont match.
-            "Standard": (source, a) => engine.nextStandardCard(a, source),
-        }
         for (const source of miscCardSources) {
             if (source.usesAnte === false && ante !== 1) {
                 const savedResults = output.antes[1].miscCardSources.find(s => s.name === source.name);
                 if (savedResults) {
                     source.cards = savedResults.cards;
+                    source.cursor = savedResults.cursor;
                 }
                 continue;
             }
             if (source.beforeGeneration) {
                 source.beforeGeneration(engine);
             }
-            for (let i = 0; i < source.cardsToGenerate; i++) {
-                const key = `${ante}-${source.name}-${i}`;
-                const generator = generators[source.cardType];
-                let card = generator(
-                    source.source,
-                    ante,
-                    source.soulable ?? source.hasStickers ?? false
-                )
-                const spoilerSource = engine.hasSpoilersMap[card.name];
-                // @ts-ignore
-                if (engine.hasSpoilers && spoilerSource) {
-                    card = engine.peekJoker(spoilerSource, ante, true)
-                }
-                const generatedCard = engineWrapper.makeGameCard(card);
-                // @ts-ignore
-                if (analyzeOptions && analyzeOptions.buys[key]) {
-                    engineWrapper.handleBuy(generatedCard.name, "Card", updateShowmanOwned, analyzeOptions)
-                }
-                source.cards.push(generatedCard as unknown as PackCard);
-
-            }
+            source.cards.push(...generateMiscCards(engine, engineWrapper, describeMiscSource(source, ante), 0, source.cardsToGenerate, analyzeOptions));
+            // Saved before afterGeneration so the source's own locks stay in place
+            // when it is read on later.
+            source.cursor = {
+                seed,
+                ante,
+                next: source.cardsToGenerate,
+                state: engine.saveState(),
+                source: describeMiscSource(source, ante),
+            };
             if (source.afterGeneration) {
                 source.afterGeneration(engine);
             }

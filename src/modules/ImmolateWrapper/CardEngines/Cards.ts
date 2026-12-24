@@ -1,4 +1,4 @@
-import type {MiscCardSource} from "../index.ts";
+import type {MiscCardSource, StreamCursor} from "../index.ts";
 
 export interface NextShopItem {
     edition: string | undefined;
@@ -330,6 +330,8 @@ export class Ante {
     wheelQueue: Array<Stringifies> = [];
     auraQueue: Array<Stringifies> = [];
     packQueue: Array<string> = [];
+    /** Where every stream stands after this ante's shop, to read the queue on from. */
+    shopCursor?: StreamCursor;
 
     constructor(ante: number) {
         this.ante = ante;

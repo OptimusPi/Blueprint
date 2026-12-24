@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Carousel } from "@mantine/carousel";
 import {
     Accordion,
@@ -38,6 +38,7 @@ import { useSeedResultsContainer } from "../../../modules/state/analysisResultPr
 import { useDownloadSeedResults } from "../../../modules/state/downloadProvider.tsx";
 import { useShopQueue } from "../../../modules/state/shopQueueProvider.tsx";
 import { SeedBar } from "../../SeedQueue.tsx";
+import { useInfiniteCarousel } from "../../useInfiniteCarousel.ts";
 import type { Blinds } from "../../../modules/state/store.ts";
 import type { Tag } from "../../../modules/balatrots/enum/Tag.ts";
 import type { Ante, Pack } from "../../../modules/ImmolateWrapper/CardEngines/Cards.ts";
@@ -46,19 +47,24 @@ import type { EmblaCarouselType } from 'embla-carousel';
 function QueueCarousel({ tabName }: { tabName: string }) {
     // The queue comes from the provider rather than the ante prop so it picks up
     // depth generated on demand by the window controls in the settings panel.
-    const { queue } = useShopQueue();
+    const { queue, scrollExtra, loadMore } = useShopQueue();
     const selectedBlind = useCardStore(state => state.applicationState.selectedBlind);
     const selectedSearchResult = useCardStore(state => state.searchState.selectedSearchResult);
     const { offset: windowOffset, size: windowSize } = useShopWindow();
     const setShopWindowOffset = useCardStore(state => state.setShopWindowOffset);
     const [embla, setEmbla] = useState<EmblaCarouselType | null>(null);
 
-    // Only the window is rendered; `windowOffset + index` recovers the absolute
-    // queue position that buys, locks and search results are all keyed on.
+    // Only the window is rendered, plus whatever scrolling to its end has added;
+    // `windowOffset + index` recovers the absolute queue position that buys,
+    // locks and search results are all keyed on.
     const visibleQueue = useMemo(
-        () => queue.slice(windowOffset, windowOffset + windowSize),
-        [queue, windowOffset, windowSize]
+        () => queue.slice(windowOffset, windowOffset + windowSize + scrollExtra),
+        [queue, windowOffset, windowSize, scrollExtra]
     );
+    const scrollExtraRef = useRef(scrollExtra);
+    useEffect(() => { scrollExtraRef.current = scrollExtra; }, [scrollExtra]);
+    // Scrolling near the end reads the queue on by another page, without end.
+    useInfiniteCarousel(embla, visibleQueue.length, () => loadMore(50));
 
     useEffect(() => {
         if (!embla) return;
@@ -70,13 +76,14 @@ function QueueCarousel({ tabName }: { tabName: string }) {
         if (selectedSearchResult?.location !== LOCATIONS.SHOP || selectedSearchResult?.index == null) return;
 
         const target = selectedSearchResult.index;
-        if (target < windowOffset || target >= windowOffset + windowSize) {
+        if (target < windowOffset || target >= windowOffset + windowSize + scrollExtraRef.current) {
             // Pull the window onto the result, snapped to a window boundary. The
             // effect re-runs once the new offset lands and does the scroll.
             setShopWindowOffset(Math.floor(target / windowSize) * windowSize);
             return;
         }
         embla.scrollTo(target - windowOffset)
+    // scrollExtra is read through a ref: growing the slice must not scroll back to the result.
     }, [embla, selectedSearchResult, windowOffset, windowSize, setShopWindowOffset])
 
     return (

@@ -53,6 +53,9 @@ export default function ShopWindowControls() {
                         </Text>
                         <List fz={'xs'} spacing={4} c={'dimmed'}>
                             <List.Item>
+                                Scrolling the shop to its end adds more cards after the window.
+                            </List.Item>
+                            <List.Item>
                                 <Text component={'span'} fz={'xs'} fw={600}>Offset</Text> — the card the
                                 slice starts at. 0 is the first card in the shop.
                             </List.Item>
@@ -71,10 +74,10 @@ export default function ShopWindowControls() {
                         </Text>
                         <Text fz={'xs'} c={'dimmed'}>
                             Search Depth (currently <Text component={'span'} fz={'xs'} fw={600}>{searchDepth}</Text>)
-                            is how many cards the analysis generates up front. Move the window past it
-                            and the extra cards are generated on the fly for ante {selectedAnte} only —
-                            it takes a moment, and those cards will not turn up in search, which
-                            still only covers the first {searchDepth}.
+                            is how many cards the analysis generates up front. Move the window past it,
+                            or scroll the shop to its end, and ante {selectedAnte}&rsquo;s queue is read on
+                            from where the analysis stopped, so it keeps going without end. Those cards
+                            will not turn up in search, which still only covers the first {searchDepth}.
                         </Text>
                     </Stack>
                 </Popover.Dropdown>

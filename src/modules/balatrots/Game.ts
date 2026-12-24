@@ -25,7 +25,7 @@ import { Specials, SpecialsItem } from "./enum/cards/Specials";
 import { JokerData } from "./struct/JokerData";
 import { Edition, EditionItem } from "./enum/Edition";
 import { JokerStickers } from "./struct/JokerStickers";
-import { StakeType } from "./enum/Stake";
+import { Stake, StakeType } from "./enum/Stake";
 
 import { DeckType, deckMap, deckNames } from "./enum/Deck";
 import { ShopItem } from "./struct/ShopItem";
@@ -35,12 +35,20 @@ import { Seal, SealItem } from "./enum/Seal";
 import { RNGSource, RandomQueueNames } from "./enum/QueueName.ts";
 import { PackKind } from "./enum/packs/PackKind.ts";
 import { ShopInstance } from "./struct/ShopInstance.ts";
+import { InstanceParams } from "./struct/InstanceParams";
 import type { QueueNames } from "./enum/QueueName.ts";
 import type { Deck } from "./enum/Deck";
 import type { JokerImpl } from "./interface/Joker";
-import type { Stake } from "./enum/Stake";
 import type { ItemImpl } from "./interface/Item";
-import type { InstanceParams } from "./struct/InstanceParams";
+
+export interface GameState {
+    cache: { nodes: Map<string, number>; generatedFirstPack: boolean };
+    locks: { locked: Set<string>; purchased: Set<string> };
+    params: InstanceParams;
+    hasSpoilers: boolean;
+    customDeck: Array<Card> | null;
+    erraticDeck: Array<Card> | null;
+}
 
 export class Game extends Lock {
     private static _tarots: Array<Tarot> | null = null;
@@ -346,6 +354,43 @@ export class Game extends Lock {
             "Wraith": RNGSource.S_Wraith,
         }
         this.hasSpoilers = false;
+    }
+
+    /**
+     * Everything a later call reads: every stream's double, the locks, and the
+     * mutable run params. Restoring it on a fresh Game for the same seed lets a
+     * stream carry on from where it stopped instead of replaying from its start.
+     */
+    saveState(): GameState {
+        const p = this.params;
+        const params = new InstanceParams(p.getDeck(), undefined, p.isShowman(), p.getVersion());
+        params.setStake(new Stake(p.getStake()));
+        params.setSixesFactor(p.getSixesFactor());
+        params.setVouchers(new Set(p.getVouchers()));
+        return {
+            cache: this.cache.exportState(),
+            locks: this.exportLockState(),
+            params,
+            hasSpoilers: this.hasSpoilers,
+            customDeck: this._customDeck,
+            erraticDeck: this._erraticDeck,
+        };
+    }
+
+    /** A new engine standing exactly where `state` was saved. */
+    static fromState(seed: string, state: GameState): Game {
+        const p = state.params;
+        const params = new InstanceParams(p.getDeck(), undefined, p.isShowman(), p.getVersion());
+        params.setStake(new Stake(p.getStake()));
+        params.setSixesFactor(p.getSixesFactor());
+        params.setVouchers(new Set(p.getVouchers()));
+        const game = new Game(seed, params);
+        game.cache.importState(state.cache);
+        game.importLockState(state.locks);
+        game.hasSpoilers = state.hasSpoilers;
+        game._customDeck = state.customDeck;
+        game._erraticDeck = state.erraticDeck;
+        return game;
     }
 
     private withCacheState<T>(fn: () => T): T {
