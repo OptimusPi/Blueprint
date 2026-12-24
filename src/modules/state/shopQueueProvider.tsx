@@ -66,13 +66,18 @@ export function ShopQueueProvider({ children }: { children: React.ReactNode }) {
     const baseQueue = seedResults?.antes?.[selectedAnte]?.queue ?? EMPTY.queue;
     const baseCursor = seedResults?.antes?.[selectedAnte]?.shopCursor;
 
-    // Infinite scroll grows the rendered slice past the window. Moving the window
-    // or switching ante starts the slice over at the window's own size.
-    const [scrollExtra, setScrollExtra] = useState(0);
-    useEffect(() => { setScrollExtra(0); }, [windowOffset, windowSize, selectedAnte]);
+    // Infinite scroll grows the rendered slice past the window. The growth is
+    // tied to the window it was made in, so moving the window or switching ante
+    // starts the slice over at the window's own size. It is derived rather than
+    // reset in an effect, so a page asked for in the same render as a window
+    // change is not wiped out by the reset.
+    const windowKey = `${selectedAnte}:${windowOffset}:${windowSize}`;
+    const [growth, setGrowth] = useState<{ key: string; extra: number }>({ key: windowKey, extra: 0 });
+    const scrollExtra = growth.key === windowKey ? growth.extra : 0;
     const loadMore = useCallback((count: number) => {
-        setScrollExtra(extra => extra + Math.max(1, Math.floor(count) || 1));
-    }, []);
+        const add = Math.max(1, Math.floor(count) || 1);
+        setGrowth(prev => ({ key: windowKey, extra: (prev.key === windowKey ? prev.extra : 0) + add }));
+    }, [windowKey]);
 
     // A jump is bounded by the backstop; scrolling reads on without one.
     const requiredDepth = Math.min(windowOffset + windowSize, MAX_SHOP_QUEUE_DEPTH) + scrollExtra;

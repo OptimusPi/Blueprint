@@ -6,8 +6,8 @@ const NEAR_END = 0.85;
 
 /**
  * Calls `onNearEnd` when the carousel is scrolled close to its last slide, or
- * when its slides do not fill it yet. Asks once per slide count, so a page is
- * not requested twice while the last one is still being rendered.
+ * when its slides do not fill it yet. Asks once until the slide count changes,
+ * so a page is not requested twice while the last one is still being rendered.
  */
 export function useInfiniteCarousel(
     embla: EmblaCarouselType | null,
@@ -22,8 +22,9 @@ export function useInfiniteCarousel(
     });
 
     useEffect(() => {
-        // A shorter list (a reset window, a new ante) can ask again.
-        if (slideCount < askedAt.current) askedAt.current = -1;
+        // Any change in length answers the last ask or starts over (a reset
+        // window, a new ante), so the end can be asked for again.
+        askedAt.current = -1;
     }, [slideCount]);
 
     useEffect(() => {
